@@ -1,0 +1,609 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="FS-4DGSMR: Fourier-Slice 4D Gaussian Splatting for Unbinned Free-Breathing Radial MRI.">
+<title>FS-4DGSMR: Fourier-Slice 4D Gaussian Splatting for Unbinned Free-Breathing Radial MRI</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23363636'/%3E%3Cellipse cx='12' cy='16' rx='4' ry='7.4' fill='white' opacity='0.92'/%3E%3Cellipse cx='20' cy='16' rx='4' ry='7.4' fill='white' opacity='0.92'/%3E%3C/svg%3E">
+<style>
+:root {
+  color-scheme: light;
+  --ink: #363636;
+  --body: #4a4a4a;
+  --muted: #656b73;
+  --blue: #3273dc;
+  --line: #e6e8eb;
+  --band: #f5f5f5;
+  --mono: ui-monospace, SFMono-Regular, Consolas, Menlo, monospace;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: #fff;
+  color: var(--body);
+  font: 15.5px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, p { margin: 0; }
+img { display: block; max-width: 100%; }
+button { font: inherit; cursor: pointer; }
+button:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+
+/* Narrow, crisp academic containers */
+.container { max-width: 860px; margin: 0 auto; padding: 0 22px; }
+.container-wide { max-width: 1060px; margin: 0 auto; padding: 0 22px; }
+.section { padding: 44px 0; }
+.section-gray { background: var(--band); }
+.section-title {
+  text-align: center;
+  font-size: 1.7rem;
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: -0.02em;
+  margin-bottom: 20px;
+}
+
+/* Publication details */
+.hero { padding: 36px 0 22px; text-align: center; }
+.publication-title {
+  font-size: clamp(1.6rem, 2.9vw, 2.2rem);
+  font-weight: 600;
+  line-height: 1.24;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  text-wrap: balance;
+  max-width: 900px;
+  margin: 0 auto 12px;
+}
+.publication-title .subline { display: block; }
+.publication-authors {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  font-size: 1.15rem;
+  color: var(--blue);
+}
+.author-block { white-space: nowrap; }
+.author-block sup { font-size: 0.68em; margin-left: 1px; }
+.publication-affil {
+  margin: 6px auto 0;
+  font-size: 0.96rem;
+  line-height: 1.5;
+  color: #505760;
+  text-wrap: balance;
+}
+.publication-affil span { display: block; }
+.publication-note {
+  margin-top: 4px;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+.introduction {
+  margin: 20px auto 0;
+  max-width: 820px;
+  font-size: 1.02rem;
+  line-height: 1.62;
+  color: #373e46;
+  text-wrap: pretty;
+}
+
+/* Interactive 4D viewer */
+.teaser { padding: 0 0 42px; }
+.viewer-stage {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  overflow: hidden;
+  box-shadow: 0 2px 12px rgba(20, 28, 40, 0.04);
+}
+#viewer {
+  display: block;
+  width: 100%;
+  height: 680px;
+  min-height: 480px;
+  border: 0;
+  background: #fff;
+}
+.switch-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #fff;
+  z-index: 10;
+}
+.switch-overlay.hidden { display: none; }
+.load-card {
+  width: min(420px, calc(100% - 36px));
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+.load-eyebrow { font: 11px var(--mono); letter-spacing: 1.6px; color: var(--blue); }
+.load-card h3 { font-size: 1.15rem; margin: 10px 0 6px; color: var(--ink); }
+.load-card p { font-size: 0.9rem; color: var(--muted); }
+.load-track { height: 4px; background: #e8edf2; border-radius: 4px; overflow: hidden; margin-top: 14px; }
+.load-track > div { width: 0; height: 100%; background: var(--blue); transition: width .15s; }
+.load-detail { display: block; margin-top: 8px; font: 12px var(--mono); color: var(--muted); }
+/* Fullscreen support for 4D viewer */
+body.viewer-full { overflow: hidden; background: #fff; }
+body.viewer-full > *:not(main), body.viewer-full main > section:not(#viewer-section) { display: none; }
+body.viewer-full #viewer-section {
+  position: fixed; inset: 0; z-index: 1000; padding: 0; margin: 0; background: #fff;
+}
+body.viewer-full #viewer-section .container-wide { max-width: none; padding: 0; height: 100%; }
+body.viewer-full .viewer-stage { height: 100%; border: 0; border-radius: 0; box-shadow: none; }
+body.viewer-full #viewer { height: 100% !important; min-height: 0; }
+body.page-expanded { position: fixed; inset: 0; overflow: hidden; }
+
+.caption {
+  margin-top: 10px;
+  text-align: center;
+  font-size: 0.88rem;
+  color: #666;
+}
+
+/* Interactive Wipe Comparison */
+.comp-card {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 20px;
+}
+.comp-methods {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 14px;
+}
+.pill-tab {
+  border: 1px solid #d5dae0;
+  background: #fff;
+  color: #555;
+  border-radius: 9999px;
+  padding: 5px 14px;
+  font-size: 0.85rem;
+  transition: all .15s;
+}
+.pill-tab:hover { border-color: #9ab5da; color: var(--blue); }
+.pill-tab[aria-selected="true"] {
+  background: #363636;
+  border-color: #363636;
+  color: #fff;
+}
+.comp-controls {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  margin-bottom: 18px;
+}
+.seg-group {
+  display: inline-flex;
+  border: 1px solid #dce1e7;
+  border-radius: 7px;
+  overflow: hidden;
+  background: #f8f9fb;
+}
+.seg-group button {
+  border: 0;
+  background: transparent;
+  color: #5c626e;
+  padding: 5px 11px;
+  font-size: 0.82rem;
+  border-right: 1px solid #e3e7ec;
+  transition: background .12s, color .12s;
+}
+.seg-group button:last-child { border-right: 0; }
+.seg-group button[aria-pressed="true"] {
+  background: #fff;
+  color: var(--blue);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--blue);
+}
+.wipe-stage {
+  position: relative;
+  width: min(500px, 100%);
+  margin: 0 auto;
+  aspect-ratio: 1;
+  background: #000;
+  border-radius: 8px;
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+}
+.wipe-stage img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+#wipe-left { clip-path: inset(0 50% 0 0); }
+.wipe-badge {
+  position: absolute;
+  top: 10px;
+  padding: 4px 10px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #2f3640;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.35;
+  pointer-events: none;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .18);
+}
+.wipe-badge span { font-weight: 400; color: #666e7a; margin-left: 4px; font-family: var(--mono); font-size: 0.76rem; }
+.wipe-badge.left { left: 10px; }
+.wipe-badge.right { right: 10px; }
+.wipe-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  background: #fff;
+  pointer-events: none;
+  box-shadow: 0 0 6px rgba(0, 0, 0, .45);
+}
+.wipe-divider > span {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.95);
+  border: 2px solid #fff;
+  color: #363636;
+  font-size: 16px;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .28);
+}
+#wipe-range {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+}
+.wipe-stage:focus-within { outline: 2px solid var(--blue); outline-offset: 3px; }
+
+/* Compact academic booktabs Table I */
+.table-wrap { margin: 0 auto; overflow-x: auto; }
+.booktabs {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.87rem;
+  text-align: center;
+  border-top: 2px solid #363636;
+  border-bottom: 2px solid #363636;
+}
+.booktabs th {
+  padding: 8.5px 10px;
+  font-weight: 600;
+  color: var(--ink);
+  border-bottom: 1px solid #888;
+  line-height: 1.45;
+}
+.booktabs td {
+  padding: 7px 10px;
+  color: #4a4a4a;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.booktabs th:first-child, .booktabs td:first-child { text-align: left; padding-left: 8px; }
+.booktabs tr.ours td {
+  border-top: 1px solid #999;
+  background: #f2f6fc;
+  color: #1f2937;
+  font-weight: 600;
+}
+.sig { font-size: 0.72em; color: #7a7a7a; vertical-align: super; margin-left: 1px; }
+.table-foot {
+  margin-top: 12px;
+  text-align: left;
+  text-wrap: pretty;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+/* Footer */
+.footer {
+  text-wrap: balance;
+  padding: 26px 22px 32px;
+  text-align: center;
+  font-size: 0.84rem;
+  color: var(--muted);
+  background: var(--band);
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 720px) {
+  .hero { padding: 24px 0 18px; }
+  .container-wide { padding: 0 12px; }
+  .hero .container-wide { padding: 0 20px; }
+  .publication-title { font-size: clamp(1.32rem, 5.5vw, 1.6rem); }
+  .publication-title .subline { display: inline; }
+  .publication-affil { font-size: 0.875rem; }
+  .introduction { margin-top: 16px; font-size: 0.96rem; text-align: left; }
+  .publication-authors { font-size: 1.02rem; gap: 4px 16px; }
+  .section { padding: 34px 0; }
+  .section-title { font-size: 1.42rem; }
+  .comp-card { padding: 14px 10px; }
+  .wipe-badge { top: 6px; padding: 3px 6px; font-size: 0.74rem; }
+  .wipe-badge.left { left: 6px; }
+  .wipe-badge.right { right: 6px; text-align: right; }
+  .wipe-badge span { display: block; margin: 0; font-size: 0.7rem; }
+  .seg-group button { padding: 5px 8px; }
+  .booktabs th:first-child, .booktabs td:first-child { position: sticky; left: 0; background: #fff; }
+  .booktabs tr.ours td:first-child { background: #f2f6fc; }
+}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="container-wide">
+    <h1 class="publication-title">
+      FS-4DGSMR: Fourier-Slice 4D Gaussian Splatting
+      <span class="subline">for Unbinned Free-Breathing Radial MRI</span>
+    </h1>
+    <div class="publication-authors">
+      <span class="author-block">Sifan Wu</span>
+      <span class="author-block">Xia Li<sup>*</sup></span>
+      <span class="author-block">Yiping P. Du<sup>*</sup></span>
+    </div>
+    <div class="publication-affil">
+      <span>National Engineering Research Center of Advanced Magnetic Resonance Technologies for Diagnosis and Therapy,</span>
+      <span>School of Biomedical Engineering, Shanghai Jiao Tong University, Shanghai 200240, China</span>
+    </div>
+    <div class="publication-note">* Corresponding authors</div>
+    <p class="introduction">
+      <strong>FS-4DGSMR</strong> reconstructs the lungs in motion from three minutes of free-breathing radial MRI. It uses a respiratory signal sampled every 0.153&nbsp;s to produce 3D images at 1&nbsp;mm isotropic resolution without binning. Drag along the curve to watch the diaphragm move with each breath.
+    </p>
+  </div>
+</header>
+
+<main>
+  <!-- TEASER: INTERACTIVE 4D LUNG VIEWER -->
+  <section id="viewer-section" class="teaser" aria-label="Interactive 4D lung MRI">
+    <div class="container-wide">
+      <div class="viewer-stage">
+        <iframe id="viewer" src="viewer.html?v=1&amp;token=1" title="Case 1 · FS-4DGSMR 4D lung reconstruction" allow="fullscreen *" allowfullscreen style="visibility:hidden"></iframe>
+        <div class="switch-overlay" id="switch-overlay" role="status" aria-live="polite">
+          <div class="load-card">
+            <span class="load-eyebrow">FS-4DGSMR · 4D LUNG VIEWER</span>
+            <h3 id="load-title">Opening Case 1</h3>
+            <p id="load-message">Loading 3D lung mesh, motion trails, and dynamic MRI volumes…</p>
+            <div class="load-track"><div id="load-fill"></div></div>
+            <span class="load-detail" id="load-detail">Connecting…</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- INTERACTIVE COMPARISON -->
+  <section id="comparisons" class="section section-gray">
+    <div class="container">
+      <h2 class="section-title">Interactive Comparison</h2>
+
+      <div class="comp-card">
+        <div class="comp-methods" role="tablist" aria-label="Select baseline method">
+          <button type="button" class="pill-tab" role="tab" aria-selected="false" data-method="nufft">Binned NUFFT</button>
+          <button type="button" class="pill-tab" role="tab" aria-selected="true" data-method="xdgrasp">XD-GRASP</button>
+          <button type="button" class="pill-tab" role="tab" aria-selected="false" data-method="imoco">iMoCo</button>
+          <button type="button" class="pill-tab" role="tab" aria-selected="false" data-method="mocolor">MoCoLoR</button>
+          <button type="button" class="pill-tab" role="tab" aria-selected="false" data-method="extreme">Extreme MRI</button>
+          <button type="button" class="pill-tab" role="tab" aria-selected="false" data-method="more">MoRe</button>
+        </div>
+
+        <div class="comp-controls">
+          <div class="seg-group" role="group" aria-label="Respiratory state">
+            <button type="button" data-state="s1" aria-pressed="true">RS1 · End-exp.</button>
+            <button type="button" data-state="s5" aria-pressed="false">RS5 · End-insp.</button>
+          </div>
+          <div class="seg-group" role="group" aria-label="Viewing plane">
+            <button type="button" data-plane="c" aria-pressed="true">Coronal</button>
+            <button type="button" data-plane="a" aria-pressed="false">Axial</button>
+            <button type="button" data-plane="s" aria-pressed="false">Sagittal</button>
+          </div>
+          <div class="seg-group" role="group" aria-label="Zoom view">
+            <button type="button" data-view="full" aria-pressed="true">Full slice</button>
+            <button type="button" data-view="detail" aria-pressed="false">Lung detail</button>
+          </div>
+        </div>
+
+        <div class="wipe-stage" id="wipe-stage">
+          <img id="wipe-right" src="assets/comparisons/v1-v23/fs4dgsmr_s1_c_full.webp" alt="FS-4DGSMR">
+          <img id="wipe-left" src="assets/comparisons/v1-v23/xdgrasp_s1_c_full.webp" alt="Selected baseline">
+          <div class="wipe-badge left" id="badge-left">XD-GRASP <span>3.5 min</span></div>
+          <div class="wipe-badge right">FS-4DGSMR <span>40.6 min</span></div>
+          <div class="wipe-divider" id="wipe-divider"><span>↔</span></div>
+          <input id="wipe-range" type="range" min="0" max="100" value="50" aria-label="Drag to compare baseline and FS-4DGSMR">
+        </div>
+
+        <p class="caption">
+          Drag the divider to compare reconstructions of Case&nbsp;1 (same 3-min window, liver-normalized range 0–1.6).
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Quantitative results -->
+  <section id="results" class="section">
+    <div class="container-wide">
+      <h2 class="section-title">Quantitative Results</h2>
+
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Results for eight cases">
+        <table class="booktabs" aria-label="Quantitative comparison across eight cases">
+          <thead>
+            <tr>
+              <th>Method</th>
+              <th>RS1 edge width (mm) ↓</th>
+              <th>RS5 edge width (mm) ↓</th>
+              <th>RS1 parenchymal SNR ↑</th>
+              <th>Runtime (A100)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>Binned NUFFT</td><td>3.33 [2.86, 5.58]<span class="sig">**</span></td><td>6.23 [4.45, 7.76]<span class="sig">**</span></td><td>10.01 [9.54, 10.30]<span class="sig">**</span></td><td>20–30 s</td></tr>
+            <tr><td>XD-GRASP</td><td>2.68 [2.22, 3.78]<span class="sig">*</span></td><td>4.91 [4.23, 5.43]<span class="sig">**</span></td><td>8.93 [8.28, 9.60]<span class="sig">**</span></td><td>3.5 min</td></tr>
+            <tr><td>iMoCo</td><td>3.21 [2.88, 4.40]<span class="sig">**</span></td><td>3.56 [3.44, 5.50]<span class="sig">**</span></td><td>43.06 [39.78, 46.29]<span class="sig">*</span></td><td>1.9–2.1 h</td></tr>
+            <tr><td>MoCoLoR</td><td>3.86 [2.98, 4.91]<span class="sig">**</span></td><td>5.77 [4.98, 7.31]<span class="sig">**</span></td><td>17.43 [15.80, 18.39]<span class="sig">**</span></td><td>3.0–3.1 h</td></tr>
+            <tr><td>Extreme MRI</td><td>4.12 [3.70, 4.67]<span class="sig">**</span></td><td>7.35 [6.14, 9.33]<span class="sig">**</span></td><td>8.42 [7.72, 8.84]<span class="sig">**</span></td><td>11.5–11.8 h</td></tr>
+            <tr><td>MoRe</td><td>2.99 [2.86, 3.43]<span class="sig">*</span></td><td>4.15 [3.61, 4.73]<span class="sig">**</span></td><td>17.72 [16.29, 18.91]<span class="sig">**</span></td><td>7.1 h</td></tr>
+            <tr class="ours"><td>FS-4DGSMR</td><td>2.38 [1.90, 3.38]</td><td>2.99 [2.55, 3.57]</td><td>50.49 [49.29, 55.45]</td><td>40.3–40.9 min</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="table-foot">
+        Median [IQR] across eight cases (same 3-min window). RS1 = end-expiration, RS5 = end-inspiration. SNR = mean lung parenchymal signal / estimated image variability.
+        <sup>**</sup><em>p</em>&nbsp;=&nbsp;0.008, <sup>*</sup><em>p</em>&nbsp;=&nbsp;0.016 (exploratory two-sided exact Wilcoxon tests vs. FS-4DGSMR, unadjusted).
+        Runtimes exclude shared preprocessing and failed Extreme MRI restarts. iMoCo runtime includes XD-GRASP.
+      </p>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <p>Funded by the National Key Research and Development Program of China (No.&nbsp;2024YFF0509200).</p>
+  <p>Shanghai Jiao Tong University IRB approval No.&nbsp;E20230007P. All participants gave written informed consent.</p>
+</footer>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+
+  // 1. Interactive 4D Viewer iframe bridge
+  const frame = $('viewer');
+  const overlay = $('switch-overlay');
+  const viewerToken = 1;
+  let articleScroll = 0;
+  let pageWasFocused = false;
+
+  function pageFullscreen() {
+    return document.documentElement.matches(':fullscreen') || document.body.classList.contains('page-expanded');
+  }
+  function syncPageFullscreen() {
+    const active = pageFullscreen();
+    const restore = pageWasFocused && !active;
+    document.body.classList.toggle('viewer-full', active);
+    pageWasFocused = active;
+    if (restore) requestAnimationFrame(() => window.scrollTo({ top: articleScroll, behavior: 'instant' }));
+    if (frame.contentWindow) frame.contentWindow.postMessage({ channel: 'fs4dgsmr-viewer', type: 'page-mode', active }, '*');
+  }
+  async function toggleFullscreen() {
+    if (!pageFullscreen() && !document.fullscreenElement) articleScroll = window.scrollY;
+    if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
+    else if (document.body.classList.contains('page-expanded')) document.body.classList.remove('page-expanded');
+    else {
+      try {
+        if (!document.documentElement.requestFullscreen) throw Error();
+        await document.documentElement.requestFullscreen();
+      } catch (err) {
+        document.body.classList.add('page-expanded');
+      }
+    }
+    syncPageFullscreen();
+  }
+  document.addEventListener('fullscreenchange', syncPageFullscreen);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && document.body.classList.contains('page-expanded')) {
+      document.body.classList.remove('page-expanded');
+      syncPageFullscreen();
+    }
+  });
+
+  window.addEventListener('message', e => {
+    const m = e.data;
+    if (e.source !== frame.contentWindow || !m || m.channel !== 'fs4dgsmr-viewer' || m.token !== viewerToken) return;
+    if (m.type === 'height' && !pageFullscreen() && !document.body.classList.contains('scene-focused')) {
+      frame.style.height = Math.max(500, m.height + 6) + 'px';
+    }
+    if (m.type === 'progress') {
+      $('load-fill').style.width = `${Math.round((m.fraction || 0) * 100)}%`;
+      $('load-detail').textContent = m.label || 'Loading…';
+    }
+    if (m.type === 'ready') {
+      frame.style.visibility = 'visible';
+      overlay.classList.add('hidden');
+      syncPageFullscreen();
+    }
+    if (m.type === 'scene-mode') document.body.classList.toggle('scene-focused', !!m.active);
+    if (m.type === 'toggle-fullscreen') toggleFullscreen();
+    if (m.type === 'error') {
+      overlay.classList.remove('hidden');
+      $('load-title').textContent = 'Viewer could not load';
+      $('load-message').textContent = m.message || 'Open the page over HTTP or HTTPS, or use the standalone offline file.';
+      $('load-detail').textContent = 'Error';
+    }
+  });
+
+  // 2. Interactive comparison
+  const methodMeta = {
+    nufft:   ['Binned NUFFT', '20 s'],
+    xdgrasp: ['XD-GRASP', '3.5 min'],
+    imoco:   ['iMoCo', '2.0 h'],
+    mocolor: ['MoCoLoR', '3.0 h'],
+    extreme: ['Extreme MRI', '11.6 h'],
+    more:    ['MoRe', '7.1 h'],
+  };
+  const comparisonImage = key => `assets/comparisons/v1-v23/${key}.webp`;
+  const compState = { method: 'xdgrasp', state: 's1', plane: 'c', view: 'full' };
+  const wipeLeft = $('wipe-left');
+  const wipeRight = $('wipe-right');
+  const badgeLeft = $('badge-left');
+  const wipeRange = $('wipe-range');
+  const wipeDiv = $('wipe-divider');
+
+  function updateWipeSplit(pct) {
+    const p = Math.max(0, Math.min(100, Number(pct)));
+    wipeLeft.style.clipPath = `inset(0 ${100 - p}% 0 0)`;
+    wipeDiv.style.left = p + '%';
+  }
+  function renderComparison() {
+    const view = `${compState.state}_${compState.plane}_${compState.view}`;
+    wipeLeft.src = comparisonImage(`${compState.method}_${view}`);
+    wipeRight.src = comparisonImage(`fs4dgsmr_${view}`);
+    const info = methodMeta[compState.method] || [compState.method, ''];
+    wipeLeft.alt = info[0];
+    badgeLeft.innerHTML = `${info[0]} <span>${info[1]}</span>`;
+  }
+
+  wipeRange.addEventListener('input', () => updateWipeSplit(wipeRange.value));
+  document.querySelectorAll('[data-method]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      compState.method = btn.dataset.method;
+      document.querySelectorAll('[data-method]').forEach(b => b.setAttribute('aria-selected', String(b === btn)));
+      renderComparison();
+    });
+  });
+  for (const attr of ['state', 'plane', 'view']) {
+    document.querySelectorAll(`[data-${attr}]`).forEach(btn => {
+      btn.addEventListener('click', () => {
+        compState[attr] = btn.dataset[attr];
+        document.querySelectorAll(`[data-${attr}]`).forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+        renderComparison();
+      });
+    });
+  }
+  updateWipeSplit(50);
+  renderComparison();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FS-4DGSMR · 4D Lung Viewer</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23363636'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+<div class="shell">
+  <header class="viewer-header">
+    <div class="header-title">
+      <span id="header-title">Case 1</span>
+      <span class="preview-spacing">2 mm preview</span>
+    </div>
+    <div class="header-actions">
+      <div class="title-right">
+        <div class="time-big"><span id="time-big">27.00</span> <small>s</small></div>
+        <div class="phase-text" id="phase-text">Acquisition · Respiration</div>
+      </div>
+      <button id="page-fullscreen" aria-label="Show all views in fullscreen" aria-pressed="false">Fullscreen</button>
+    </div>
+  </header>
+  <main class="workspace">
+    <div class="left-column">
+      <section class="panel scene-panel" id="scene-panel" aria-label="Interactive 3D lung model">
+        <div class="panel-head">
+          <div class="panel-title"><span class="index">01</span><h2>3D lung &amp; motion</h2></div>
+          <div class="panel-actions"><span class="hint">1×</span><button id="fullscreen" class="icon" title="3D fullscreen" aria-label="Show 3D lung and motion trails in fullscreen" aria-pressed="false">⤢</button></div>
+        </div>
+        <nav class="scene-tools" aria-label="3D camera views">
+          <button data-view="front" aria-pressed="false">Front</button>
+          <button data-view="oblique" aria-pressed="true">Oblique</button>
+          <button data-view="side" aria-pressed="false">Side</button>
+          <button id="reset-view">Reset</button>
+        </nav>
+        <div class="scene" id="scene-wrap">
+          <canvas id="scene" tabindex="0" aria-label="Rotate and zoom the lungs; colored points show the current position and fading trails show recent motion"></canvas>
+          <div class="scene-label">Color = displacement from reference<span id="scene-time"></span></div>
+          <div class="scene-bottom">
+            <div class="interaction-help">Drag to rotate<br>Scroll to zoom<span class="fullscreen-hint">Space to play / pause · Esc to exit</span></div>
+            <div class="legend"><span>Displacement / mm</span><div class="legend-gradient"></div><div class="legend-ticks"><span>0</span><span>10</span><span>20+</span></div></div>
+          </div>
+        </div>
+        <div class="trail-controls">
+          <label class="trail-check"><input id="show-trails" type="checkbox" checked>Show trails</label>
+          <span class="trail-fixed">0.5 s history</span>
+        </div>
+        <details class="scene-options">
+          <summary>Surface &amp; slice planes</summary>
+          <div class="scene-settings">
+            <label><input id="show-surface" type="checkbox" checked>Surface</label>
+            <label>Opacity<input id="opacity" type="range" min="0.05" max="1" step="0.01" value="0.09" aria-label="Lung surface opacity"></label>
+            <div class="plane-toggles">
+              <label class="plane-toggle"><input id="plane-c" type="checkbox"><span style="color:var(--cyan)">Coronal</span></label>
+              <label class="plane-toggle"><input id="plane-a" type="checkbox"><span style="color:var(--amber)">Axial</span></label>
+              <label class="plane-toggle"><input id="plane-s" type="checkbox"><span style="color:var(--purple)">Sagittal</span></label>
+            </div>
+          </div>
+        </details>
+      </section>
+    </div>
+    <div class="right-column">
+      <div class="mpr-grid">
+        <section class="panel slice-panel active" data-plane="c" style="--plane-color:var(--cyan)">
+          <div class="panel-head"><div class="panel-title"><span class="plane-dot"></span><h2>Coronal</h2></div><button class="icon expand" aria-label="Expand coronal view">⤢</button></div>
+          <div class="slice-wrap"><canvas id="slice-c" aria-label="Dynamic coronal MRI; click to place linked crosshairs and scroll to change the slice"></canvas><span class="anatomy top">S</span><span class="anatomy bottom">I</span><span class="anatomy left">R</span><span class="anatomy right">L</span><span class="slice-caption" id="caption-c"></span></div>
+          <label class="slice-slider"><span>P → A</span><input id="slider-c" type="range" min="0" max="159" value="70" aria-label="Coronal slice position"><output class="slice-value" id="value-c"></output></label>
+        </section>
+        <section class="panel slice-panel" data-plane="a" style="--plane-color:var(--amber)">
+          <div class="panel-head"><div class="panel-title"><span class="plane-dot"></span><h2>Axial</h2></div><button class="icon expand" aria-label="Expand axial view">⤢</button></div>
+          <div class="slice-wrap"><canvas id="slice-a" aria-label="Dynamic axial MRI; click to place linked crosshairs and scroll to change the slice"></canvas><span class="anatomy top">A</span><span class="anatomy bottom">P</span><span class="anatomy left">R</span><span class="anatomy right">L</span><span class="slice-caption" id="caption-a"></span></div>
+          <label class="slice-slider"><span>S → I</span><input id="slider-a" type="range" min="0" max="159" value="80" aria-label="Axial slice position"><output class="slice-value" id="value-a"></output></label>
+        </section>
+        <section class="panel slice-panel" data-plane="s" style="--plane-color:var(--purple)">
+          <div class="panel-head"><div class="panel-title"><span class="plane-dot"></span><h2>Sagittal</h2></div><button class="icon expand" aria-label="Expand sagittal view">⤢</button></div>
+          <div class="slice-wrap"><canvas id="slice-s" aria-label="Dynamic sagittal MRI; click to place linked crosshairs and scroll to change the slice"></canvas><span class="anatomy top">S</span><span class="anatomy bottom">I</span><span class="anatomy left">A</span><span class="anatomy right">P</span><span class="slice-caption" id="caption-s"></span></div>
+          <label class="slice-slider"><span>R → L</span><input id="slider-s" type="range" min="0" max="159" value="56" aria-label="Sagittal slice position"><output class="slice-value" id="value-s"></output></label>
+        </section>
+      </div>
+      <div class="display-controls">
+        <div class="display-presets">
+          <span class="fixed-window">Tissue window</span>
+          <label><input id="crosshair" type="checkbox" checked>Crosshair</label>
+        </div>
+        <div class="display-tuning" role="group" aria-label="MRI display settings">
+          <label for="brightness">Brightness<input id="brightness" type="range" min="0.5" max="2" step="0.05" value="1" aria-label="Brightness"><output id="brightness-value" for="brightness">1.00×</output></label>
+          <label for="gamma">Gamma<input id="gamma" type="range" min="0.4" max="1.8" step="0.05" value="1" aria-label="Gamma"><output id="gamma-value" for="gamma">1.00</output></label>
+          <button id="reset-display" type="button">Reset</button>
+        </div>
+        <button id="save-frame" type="button">Save image</button>
+      </div>
+    </div>
+    <section class="panel timeline-panel" aria-label="Respiratory navigator and synchronized playback controls">
+      <div class="timeline-top">
+        <div class="timeline-title">
+          <span class="live-dot"></span><h2>Respiratory curve</h2>
+          <span class="navigator-value" id="curve-value">NAV 0.000</span>
+        </div>
+        <div class="timeline-range">
+          <button data-range="clip" aria-pressed="true">27–42 s</button>
+          <button data-range="full" aria-pressed="false">Full 3 min</button>
+        </div>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="curve" aria-label="Measured respiratory navigator; click or drag to select acquisition time"></canvas>
+      </div>
+      <div class="transport">
+        <button id="play" class="primary" aria-label="Play">▶ Play</button>
+        <select id="speed" aria-label="Playback speed">
+          <option value="0.25">0.25×</option>
+          <option value="0.5">0.5×</option>
+          <option value="1" selected>1×</option>
+          <option value="2">2×</option>
+        </select>
+        <label><input type="checkbox" id="loop" checked>Loop</label>
+        <div class="range">
+          <time id="time-start">27.0 s</time>
+          <input id="time-slider" type="range" min="27" max="42" step="0.01" value="27" aria-label="Acquisition time">
+          <time id="time-end">42.0 s</time>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="footnote">
+    <span>FS-4DGSMR · 2 mm preview · True-scale motion (1×) · Click slice for crosshairs, scroll to step</span>
+    <details><summary>Source &amp; display notes</summary><div class="provenance" id="provenance"></div></details>
+    <span><span class="key">Space</span> Play / Pause</span>
+  </footer>
+</div>
+<div class="status-strip" id="loading" role="status">
+  <div class="load-card">
+    <div class="load-overline">FS-4DGSMR · 4D LUNG VIEWER</div>
+    <h2 id="load-heading">Loading Case 1</h2>
+    <p>Fetching 3D lung trajectories, respiratory navigator, and dynamic MRI volumes.</p>
+    <div class="load-track"><div class="load-fill" id="load-fill"></div></div>
+    <div class="load-status" id="load-status">Connecting…</div>
+  </div>
+</div>
+<div class="sr-only" id="announce" aria-live="polite"></div>
+<script src="viewer.js"></script>
+</body>
+</html>
