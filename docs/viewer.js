@@ -472,7 +472,7 @@ void main(){float a=vAlpha*(1.-smoothstep(.68,1.,abs(vEdge)));if(a<.01)discard;c
     const [from, to] = state.range;
     const min = Math.min(...data.nav), max = Math.max(...data.nav);
     const x = t => l + (t - from) / (to - from) * (r - l);
-    const y = n => bot - (max - n) / Math.max(1e-7, max - min) * (bot - top);
+    const y = n => top + (max - n) / Math.max(1e-7, max - min) * (bot - top);
     ctx.font = (13 * s) + 'px -apple-system,BlinkMacSystemFont,sans-serif';
     ctx.textBaseline = 'middle'; ctx.lineWidth = s;
     for (const [val, text] of [[min, 'Inhale'], [(min + max) / 2, ''], [max, 'Exhale']]) {
