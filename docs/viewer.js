@@ -57,7 +57,124 @@ async function decodeGzipBase64(b64) {
   return new Uint8Array(decompressed);
 }
 
+// The first two poses bracket the default 27 s view. Each remaining pose
+// stores an original unsigned byte delta relative to its nearer neighbour.
+// Keep this manifest and its content-versioned URLs together for cache reuse.
+const case1 = {
+  meta: 'v1_meta.json?rev=d30e11a6dfbc',
+  mesh: 'v1_mesh.bin.gz?rev=bda6a19b7ffe',
+  start: 'v1_start.1cad897206dd.bin.gz',
+  motion: 'v1_motion.7ae6b3def924.bin.gz',
+  first: [25, 26],
+  rest: [24, 23, 27, 22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]
+};
+
+async function asset(name, cache = 'force-cache') {
+  const response = await fetch('assets/4d/' + name, { cache });
+  if (!response.ok || !response.body) throw Error('Cannot load ' + name + ' (HTTP ' + response.status + ')');
+  return response;
+}
+
+async function unpack(name, cache) {
+  const response = await asset(name, cache);
+  // Some servers send .gz with Content-Encoding: gzip, which Fetch already decodes.
+  if (/\bgzip\b/i.test(response.headers.get('content-encoding') || '')) return response.body;
+  return response.body.pipeThrough(new DecompressionStream('gzip'));
+}
+
+async function readPoses(name, order, volumes, onPose, anchor = case1.first[0], cache) {
+  const voxels = 160 ** 3;
+  const reader = (await unpack(name, cache)).getReader();
+  let completed = 0, used = 0, pose;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      let offset = 0;
+      while (offset < value.length) {
+        if (completed >= order.length) throw Error('Unexpected extra MRI data');
+        if (!used) pose = new Uint8Array(voxels);
+        const count = Math.min(voxels - used, value.length - offset);
+        pose.set(value.subarray(offset, offset + count), used);
+        used += count;
+        offset += count;
+        if (used !== voxels) continue;
+        const index = order[completed];
+        if (index < anchor) {
+          const next = volumes[index + 1];
+          for (let j = 0; j < voxels; j++) pose[j] = next[j] - pose[j];
+        } else if (index > anchor) {
+          const prev = volumes[index - 1];
+          for (let j = 0; j < voxels; j++) pose[j] += prev[j];
+        }
+        volumes[index] = pose;
+        used = 0;
+        onPose(++completed / order.length);
+      }
+    }
+    if (used || completed !== order.length) throw Error('Incomplete MRI data');
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+function meshViews(data, bytes) {
+  const views = {};
+  for (const [key, info] of Object.entries(data.meshLayout)) {
+    const Type = info.dtype === 'uint32' ? Uint32Array : Float32Array;
+    views[key] = new Type(bytes.buffer, bytes.byteOffset + info.offset, info.count);
+  }
+  return views;
+}
+
+async function openCase() {
+  const volumes = new Array(case1.first.length + case1.rest.length);
+  const [data, mesh] = await Promise.all([
+    asset(case1.meta).then(response => response.json()),
+    unpack(case1.mesh).then(stream => new Response(stream).arrayBuffer()),
+    readPoses(case1.start, case1.first, volumes, f => {
+      const fraction = 0.1 + 0.85 * f;
+      $('load-fill').style.width = Math.round(fraction * 100) + '%';
+      notifyParent('progress', { fraction, label: 'Loading MRI preview…' });
+    })
+  ]);
+  if (data.poseCount !== volumes.length || data.grid.join(',') !== '160,160,160' || data.defaultTime !== 27) {
+    throw Error('Unexpected 4D dataset');
+  }
+  return {data, mesh: meshViews(data, new Uint8Array(mesh)), volumes};
+}
+
+async function loadMotion(data, volumes, progress) {
+  try {
+    await readPoses(case1.motion, case1.rest, volumes, progress);
+  } catch (error) {
+    // The original forward delta stream remains available to older or interrupted clients.
+    console.warn('Retrying with the original MRI data.', error);
+    const order = Array.from({length: data.poseCount}, (_, i) => i);
+    await readPoses(data.volumesFile, order, volumes, progress, 0, 'default');
+  }
+}
+
 async function boot() {
+  if (offInit || volunteerId !== 1 || typeof DecompressionStream === 'undefined') return loadOriginal();
+  notifyParent('progress', { fraction: 0.05, label: 'Loading MRI preview…' });
+  let preview;
+  try {
+    preview = await openCase();
+  } catch (error) {
+    console.warn('Using the original 4D dataset.', error);
+    return loadOriginal();
+  }
+  const {data, volumes, mesh} = preview;
+  const controls = startViewer(data, volumes, mesh, true);
+  await loadMotion(data, volumes, controls.progress);
+  controls.enablePlayback();
+}
+
+async function loadOriginal() {
   const off = window.__OFFLINE_VIEWER__ || null;
   const activeVol = off ? off.volunteerId : volunteerId;
   const activeToken = off ? off.token : token;
@@ -97,12 +214,6 @@ async function boot() {
       notifyParent('progress', { fraction: p, label: `Downloading ${(f * 100).toFixed(0)}%` });
     });
   }
-  const meshBuf = meshBytes.buffer;
-  const sliceTyped = (key, Ctor) => {
-    const info = data.meshLayout[key];
-    return new Ctor(meshBuf, info.offset, info.count);
-  };
-
   $('load-fill').style.width = '88%';
   $('load-status').textContent = `Decoding ${data.poseCount} navigator-sampled volumes…`;
   notifyParent('progress', { volunteerId: activeVol, token: activeToken, fraction: 0.88, label: 'Decoding volumes…' });
@@ -123,19 +234,10 @@ async function boot() {
   }
 
   $('load-fill').style.width = '100%';
-  startViewer(data, volumes, {
-    v: sliceTyped('v', Float32Array),
-    n: sliceTyped('n', Float32Array),
-    b1: sliceTyped('b1', Float32Array),
-    b2: sliceTyped('b2', Float32Array),
-    f: sliceTyped('f', Uint32Array),
-    seed: sliceTyped('seed', Float32Array),
-    seedb1: sliceTyped('seedb1', Float32Array),
-    seedb2: sliceTyped('seedb2', Float32Array),
-  });
+  startViewer(data, volumes, meshViews(data, meshBytes));
 }
 
-function startViewer(data, volumes, mesh) {
+function startViewer(data, volumes, mesh, buffering = false) {
   const N = 160;
   const TRAIL_SECONDS = 0.5, TISSUE_WINDOW = 1.6, TISSUE_GAMMA = 1.0;
   const display = data.presentation;
@@ -514,13 +616,14 @@ void main(){float a=vAlpha*(1.-smoothstep(.68,1.,abs(vEdge)));if(a<.01)discard;c
     $('time-slider').value = state.time;
     const i = clamp(Math.floor(state.time / data.dt), 1, data.nav.length - 2);
     const slope = (data.nav[i + 1] - data.nav[i - 1]) / (2 * data.dt);
-    $('phase-text').textContent = 'Acquisition · ' + (Math.abs(slope) < 0.12 ? 'Turning point' : slope < 0 ? 'Inhaling' : 'Exhaling');
+    if (!buffering) $('phase-text').textContent = 'Acquisition · ' + (Math.abs(slope) < 0.12 ? 'Turning point' : slope < 0 ? 'Inhaling' : 'Exhaling');
     $('curve-value').textContent = 'NAV ' + nav.toFixed(3);
   }
   function renderAll() { if (!ready) return; updateVolume(); draw3D(); for (const t of ['c', 'a', 's']) drawSlice(t); drawCurve(); updateLabels(); frameCounter++; }
-  function setTime(t, pause = false) { state.time = clamp(t, ...state.range); if (pause) setPlaying(false); dirty = true; }
-  function setPlaying(val) { state.playing = val; $('play').textContent = val ? 'Ⅱ Pause' : '▶ Play'; $('play').setAttribute('aria-label', val ? 'Pause' : 'Play'); $('announce').textContent = val ? 'Playing synchronized breathing motion' : 'Playback paused'; }
+  function setTime(t, pause = false) { if (buffering) return; state.time = clamp(t, ...state.range); if (pause) setPlaying(false); dirty = true; }
+  function setPlaying(val) { if (buffering) return; state.playing = val; $('play').textContent = val ? 'Ⅱ Pause' : '▶ Play'; $('play').setAttribute('aria-label', val ? 'Pause' : 'Play'); $('announce').textContent = val ? 'Playing synchronized breathing motion' : 'Playback paused'; }
   function setRange(mode) {
+    if (buffering) return;
     state.range = mode === 'full' ? [0, data.duration] : (data.defaultRange || [27, 42]).slice();
     state.time = clamp(state.time, ...state.range);
     document.querySelectorAll('[data-range]').forEach(b => b.setAttribute('aria-pressed', b.dataset.range === mode));
@@ -654,6 +757,7 @@ void main(){float a=vAlpha*(1.-smoothstep(.68,1.,abs(vEdge)));if(a<.01)discard;c
 
   let scrubbing = false;
   function scrub(e) {
+    if (buffering) return;
     const canvas = $('curve'), r = canvas.getBoundingClientRect();
     const xx = (e.clientX - r.left) * canvas.width / Math.max(1, r.width);
     setTime(lerp(state.range[0], state.range[1], clamp((xx - chartRect[0]) / Math.max(1, chartRect[1] - chartRect[0]), 0, 1)), true);
@@ -716,10 +820,35 @@ void main(){float a=vAlpha*(1.-smoothstep(.68,1.,abs(vEdge)));if(a<.01)discard;c
   renderAll();
   dirty = false; viewDirty = false;
   $('loading').classList.add('hidden');
-  window.fs4dgsmrViewer = { state, setTime: t => setTime(t, true), setRange, render: renderAll, get frameCounter() { return frameCounter; }, dataInfo: { volunteerId: data.volunteerId, model: data.model, poses: data.poseCount } };
+  // Slicing, 3D rotation and windowing use the exact first frame. Keep
+  // time-dependent controls inactive until every pose has been validated.
+  const timeControls = [$('play'), $('time-slider'), ...document.querySelectorAll('[data-range]')];
+  function progress(fraction) {
+    const percent = Math.min(99, Math.round(fraction * 100)) + '%';
+    const status = 'Loading 4D · ' + percent;
+    $('phase-text').textContent = status;
+    $('play').textContent = percent;
+    $('play').setAttribute('aria-label', status);
+  }
+  function enablePlayback() {
+    buffering = false;
+    for (const control of timeControls) control.disabled = false;
+    $('curve').style.removeProperty('pointer-events');
+    $('curve').style.removeProperty('cursor');
+    $('curve').removeAttribute('aria-disabled');
+    updateLabels();
+    window.fs4dgsmrViewer = { state, setTime: t => setTime(t, true), setRange, render: renderAll, get frameCounter() { return frameCounter; }, dataInfo: { volunteerId: data.volunteerId, model: data.model, poses: data.poseCount } };
+    setPlaying(!reducedMotion);
+  }
+  if (buffering) {
+    for (const control of timeControls) control.disabled = true;
+    $('curve').style.pointerEvents = 'none';
+    $('curve').style.cursor = 'wait';
+    $('curve').setAttribute('aria-disabled', 'true');
+    progress(0);
+  } else enablePlayback();
   notifyParent('ready', { volunteerId: data.volunteerId, poses: data.poseCount });
   reportHeight();
-  if (!reducedMotion) setPlaying(true);
 
   let last = performance.now(), lastDraw = 0;
   function loop(now) {
@@ -739,6 +868,7 @@ void main(){float a=vAlpha*(1.-smoothstep(.68,1.,abs(vEdge)));if(a<.01)discard;c
     requestAnimationFrame(loop);
   }
   requestAnimationFrame(loop);
+  return { progress, enablePlayback };
 }
 
 boot().catch(e => fail(String((e && e.message) || e)));
